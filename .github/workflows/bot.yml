@@ -1,0 +1,58 @@
+name: telegram-bot
+
+# Runs the Telegram bot (long polling) and restarts itself every ~5.5 hours.
+# Start it once from the Actions tab: telegram-bot -> Run workflow.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *" # safety net: revives the bot if it ever stops
+
+concurrency:
+  group: telegram-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remember the start time
+        run: echo "START_TS=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install --no-audit --no-fund
+
+      - name: Run the bot
+        run: npx tsx src/poller.ts
+        env:
+          RUN_MINUTES: "330"
+          SLICE_MS: "1200000"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          SAMBANOVA_API_KEYS: ${{ secrets.SAMBANOVA_API_KEYS }}
+          HUGGINGFACE_API_KEYS: ${{ secrets.HUGGINGFACE_API_KEYS }}
+          COHERE_API_KEYS: ${{ secrets.COHERE_API_KEYS }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+
+      - name: Start the next run
+        if: always()
+        run: |
+          # a run that died within 5 minutes (e.g. a missing secret) must not restart itself in a loop
+          if [ $(( $(date +%s) - START_TS )) -lt 300 ]; then echo "short run: not restarting (the 30-minute schedule will retry)"; exit 0; fi
+          gh workflow run bot.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

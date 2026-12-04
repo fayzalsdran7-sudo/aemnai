@@ -1,0 +1,2 @@
+The workflow lives in the hidden folder .github/workflows/build-flutter.yml
+On phones hidden folders are often skipped: create that path manually in GitHub and paste the content of build-flutter.yml.
